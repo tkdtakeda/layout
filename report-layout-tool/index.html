@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>可変帳票レイアウトツール</title>
+<meta name="description" content="DB や別ツールから取得したデータを、可変レイアウトの帳票へ割り当てて表示・印刷するツール">
+
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/app.css">
+<link rel="stylesheet" href="styles/designer.css">
+<link rel="stylesheet" href="styles/print.css">
+</head>
+<body>
+
+<noscript>
+  <p style="padding:24px;font-family:sans-serif">
+    このツールは JavaScript で動作します。ブラウザの JavaScript を有効にしてください。
+  </p>
+</noscript>
+
+<!-- 画面骨格：ページ自体はスクロールさせず 100dvh に収める -->
+<div class="app mode-design" id="app" data-mode="design">
+  <header class="header" id="header"></header>
+  <div class="toolbar" id="toolbar" role="toolbar" aria-label="編集ツール"></div>
+
+  <div class="app__body">
+    <aside class="panel rail" id="rail" aria-label="部品・データ・レイヤー"></aside>
+    <main class="workspace" id="workspace" aria-label="帳票キャンバス"></main>
+    <aside class="panel inspector" id="inspector" aria-label="設定"></aside>
+  </div>
+
+  <footer class="statusbar" id="statusbar" aria-label="状態"></footer>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="dialogs"></div>
+
+<!-- 基盤 -->
+<script src="src/core/rlt.js"></script>
+<script src="src/core/icons.js"></script>
+
+<!-- モデル（用紙・部品・テンプレート） -->
+<script src="src/model/paper.js"></script>
+<script src="src/model/element.js"></script>
+<script src="src/model/template.js"></script>
+
+<!-- 状態管理 -->
+<script src="src/store/store.js"></script>
+
+<!-- データ連携 -->
+<script src="src/binding/binding.js"></script>
+
+<!-- 描画 -->
+<script src="src/renderer/chart.js"></script>
+<script src="src/renderer/element.js"></script>
+
+<!-- 配置支援と検証 -->
+<script src="src/designer/geometry.js"></script>
+<script src="src/validate/validate.js"></script>
+
+<!-- プリセットとサンプル -->
+<script src="src/presets/styles.js"></script>
+<script src="src/presets/components.js"></script>
+<script src="src/presets/sampleData.js"></script>
+<script src="src/presets/sampleTemplate.js"></script>
+
+<!-- 共通 UI と操作 -->
+<script src="src/components/toast.js"></script>
+<script src="src/components/ui.js"></script>
+<script src="src/app/actions.js"></script>
+<script src="src/app/session.js"></script>
+
+<!-- キャンバスと出力 -->
+<script src="src/designer/canvas.js"></script>
+<script src="src/print/print.js"></script>
+
+<!-- 各パネル -->
+<script src="src/components/header.js"></script>
+<script src="src/components/toolbar.js"></script>
+<script src="src/components/palette.js"></script>
+<script src="src/components/datapanel.js"></script>
+<script src="src/components/layers.js"></script>
+<script src="src/components/rail.js"></script>
+<script src="src/components/inspector.js"></script>
+<script src="src/components/validation.js"></script>
+<script src="src/components/statusbar.js"></script>
+
+<!-- 起動 -->
+<script src="src/main.js"></script>
+</body>
+</html>

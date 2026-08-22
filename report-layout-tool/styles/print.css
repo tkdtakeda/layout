@@ -1,0 +1,96 @@
+/* =============================================================================
+   print.css — 出力用レンダラー専用スタイル
+   選択枠・ハンドル・ガイド・グリッド・編集用警告は出力しない（仕様書 20.2）
+   ========================================================================== */
+
+@media print {
+  html, body {
+    height: auto;
+    overflow: visible;
+    background: var(--color-base-000);
+  }
+
+  /* 画面用の枠組みを一切出さない */
+  .header,
+  .toolbar,
+  .rail,
+  .inspector,
+  .statusbar,
+  .toasts,
+  .dialog-backdrop,
+  .validation-panel,
+  .drop-hint,
+  .preview-note,
+  .preview-page__caption,
+  .workspace {
+    display: none !important;
+  }
+
+  .app {
+    display: block;
+    height: auto;
+    width: auto;
+  }
+
+  /* 出力用レンダラーだけを印刷する */
+  .print-root { display: block !important; }
+
+  .print-root .preview-scroll {
+    display: block;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .print-root .preview-page {
+    margin: 0;
+    padding: 0;
+    break-after: page;
+    page-break-after: always;
+  }
+  .print-root .preview-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  /* 用紙は等倍・影なし。mm 配置をそのまま出力する */
+  .print-root .paper {
+    position: relative;
+    transform: none !important;
+    --zoom: 1 !important;
+    box-shadow: none !important;
+    margin: 0;
+    background: var(--color-base-000);
+    overflow: hidden;
+  }
+
+  .print-root .paper__grid,
+  .print-root .paper__printable,
+  .print-root .paper__layer--overlay,
+  .print-root .el__badge,
+  .print-root .sel-box,
+  .print-root .handle,
+  .print-root .guide,
+  .print-root .guide-label,
+  .print-root .marquee,
+  .print-root .overlap-box {
+    display: none !important;
+  }
+
+  /* 背景色と罫線を必ず出力する（仕様書 20.3） */
+  .print-root,
+  .print-root * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* 表の罫線が欠落しないようにする */
+  .print-root .rpt-table { border-collapse: collapse; }
+  .print-root .el { overflow: hidden; }
+
+  /* 画像とグラフの縦横比を維持する */
+  .print-root .el--image img,
+  .print-root .el--chart svg { break-inside: avoid; }
+}
+
+/* 画面表示中は出力用ツリーを隠しておく */
+.print-root { display: none; }
