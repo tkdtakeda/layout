@@ -61,11 +61,15 @@
     empty:   { label: '値が空です', icon: 'info', tone: 'muted',
                reason: '参照先はありますが、値が空です' },
     bound:   { label: '割り当て済み', icon: 'check-circle', tone: 'ok',
-               reason: '' }
+               reason: '' },
+    expression: { label: '計算式', icon: 'sliders', tone: 'info',
+               reason: '式の計算結果を表示します（データ項目の割り当ては使いません）' }
   };
 
   function bindingState(element, dataRoot) {
     if (!RLT.model.isBindable(element)) return null;
+    /* 計算式モードは、データ項目の割り当てを持たないのが正しい状態 */
+    if (element.source === 'expression') return 'expression';
     if (!element.binding) return 'unbound';
     if (dataRoot === null || dataRoot === undefined) return 'nodata';
     var hit = resolve(dataRoot, element.binding);

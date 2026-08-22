@@ -92,19 +92,31 @@
   pointer-events: none;
 }
 
-/* 文字系 */
+/* 文字系：上下位置は縦並び flex、左右位置は text-align、段落は el__para 単位 */
 .el--text .el__body,
 .el--data-field .el__body,
 .el--page-number .el__body {
   display: flex;
+  flex-direction: column;
   padding: var(--pad, 1mm);
+}
+.el__para {
+  width: 100%;
   white-space: pre-wrap;
   word-break: break-word;
 }
-.el[data-wrap="off"] .el__body { white-space: pre; }
-.el[data-ellipsis="on"] .el__body {
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  display: block;
+.el[data-wrap="off"] .el__para { white-space: pre; }
+.el[data-ellipsis="on"] .el__para {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 差し込み変数・計算式のエラーは編集中だけ、発生箇所へ即時表示する */
+.mode-design .el__body[data-expr-error="true"] {
+  background-image: repeating-linear-gradient(
+    -45deg, var(--color-danger-100) 0, var(--color-danger-100) 3px,
+    transparent 3px, transparent 6px);
 }
 
 /* データフィールド: 未割当・参照不明を編集画面で明示（ルール3・ルール6） */
@@ -130,6 +142,7 @@
 
 /* 表 */
 .el--table .el__body { overflow: hidden; }
+.rpt-table-wrap { width: 100%; }
 .rpt-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .rpt-table th, .rpt-table td {
   overflow: hidden;

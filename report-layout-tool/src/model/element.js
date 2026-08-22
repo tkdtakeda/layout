@@ -30,7 +30,10 @@
       defaultSize: { widthMm: 50, heightMm: 8 },
       create: function () {
         return {
+          /* 値の取得元。'binding' はデータ項目、'expression' は計算式（仕様書 9.1 の拡張） */
+          source: 'binding',
           binding: '',
+          expression: '',
           format: { decimals: null, dateFormat: 'YYYY/MM/DD', unit: '', emptyText: '-', prefix: '' }
         };
       }
@@ -62,9 +65,17 @@
             rowHeightMm: 7,
             emptyText: 'データがありません',
             showHeader: true,
+            /* 罫線 */
             borderWidthMm: 0.2,
             borderColor: '#5b6b7b',
-            headerBackground: '#eff4f9'
+            borderStyle: 'solid',
+            radiusMm: 0,
+            /* 塗りつぶし */
+            headerBackground: '#eff4f9',
+            headerColor: '',
+            cellBackground: '',
+            stripeBackground: '',
+            cellPaddingMm: 0.6
           }
         };
       }
@@ -86,7 +97,11 @@
           binding: '',
           chart: {
             kind: 'line', showLegend: true, showGrid: true,
-            xLabel: '', yLabel: '', showPoints: true
+            xLabel: '', yLabel: '', showPoints: true,
+            /* 系列ごとの色。空のときはトークンの既定色を使う。
+               外部データが series.color を持つ場合はそちらを優先する（仕様書 11.3） */
+            seriesColors: [],
+            gridColor: '', axisColor: ''
           }
         };
       }
@@ -118,7 +133,9 @@
       paddingMm: 1,
       wrap: true,
       ellipsis: false,
-      lineHeight: 1.35
+      lineHeight: 1.35,
+      letterSpacingPt: 0,
+      paragraphSpacingMm: 0
     };
   }
 
@@ -151,8 +168,8 @@
 
     Object.assign(element, def.create());
     /* 種別固有の初期値を呼び出し側が上書きできるようにする */
-    ['text', 'binding', 'format', 'table', 'image', 'chart', 'line', 'pageNumber',
-     'overlap', 'locked', 'hidden', 'groupId'].forEach(function (key) {
+    ['text', 'binding', 'source', 'expression', 'format', 'table', 'image', 'chart',
+     'line', 'pageNumber', 'overlap', 'locked', 'hidden', 'groupId'].forEach(function (key) {
       if (init[key] !== undefined) {
         if (element[key] && typeof element[key] === 'object' && !Array.isArray(element[key]) &&
             typeof init[key] === 'object' && !Array.isArray(init[key])) {

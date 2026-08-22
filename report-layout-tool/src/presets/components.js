@@ -205,6 +205,35 @@
       ]
     },
     {
+      id: 'preset-diff', name: '差分欄（計算式）', note: '実測値 − 設計値 を計算して表示',
+      widthMm: 92, heightMm: 20,
+      elements: [
+        frame(0, 0, 92, 20, { name: '差分枠' }),
+        label('設計値との差', 3, 2, 40, 6),
+        Object.assign(field('', 3, 9, 86, 8, {
+          name: '差分（計算式）',
+          format: { decimals: 2, unit: 'mm', emptyText: '-' },
+          style: { fontSizePt: 12, bold: true, align: 'center', paddingMm: 0.5 }
+        }), {
+          source: 'expression',
+          expression: 'data.dimensions.measuredThickness - data.dimensions.nominalThickness'
+        })
+      ]
+    },
+    {
+      id: 'preset-issued-note', name: '出力日表記（差し込み変数）', note: '出力日・ページ番号を文中へ差し込む',
+      widthMm: 190, heightMm: 6,
+      elements: [
+        {
+          type: 'text', name: '出力日表記',
+          text: '出力日 {{system.today:YYYY年M月D日}} ／ {{system.page}} / {{system.pages}} ページ ／ ' +
+                '帳票 {{system.templateName}}（版 {{system.templateVersion}}）',
+          xMm: 0, yMm: 0, widthMm: 190, heightMm: 6,
+          style: { fontSizePt: 7, color: '#667586', align: 'right', paddingMm: 0.3 }
+        }
+      ]
+    },
+    {
       id: 'preset-source-note', name: 'データ出典表記', note: '出どころ・取得日時・テンプレート版',
       widthMm: 190, heightMm: 9,
       elements: [

@@ -12,7 +12,8 @@
   var el = util.el;
 
   var dom = {};
-  var open = { position: true, content: true, format: true, detail: false, paper: true, meta: false };
+  var open = { position: true, content: true, look: true, format: true,
+               detail: false, paper: true, meta: false };
 
   function mount(node) {
     dom.root = node;
@@ -119,6 +120,182 @@
         })
       ]
     });
+  }
+
+  /* ---------------------------------------------------------------------------
+     差し込み変数と計算式
+     ------------------------------------------------------------------------ */
+
+  /** いま画面に出ている内容で式を評価するための文脈 */
+  function exprContext() {
+    var state = store.state;
+    return RLT.expression.context({
+      data: state.data.values,
+      pageIndex: state.ui.pageIndex,
+      pageCount: state.template.pages.length
+    });
+  }
+
+  function insertAtCursor(input, text) {
+    if (!input) return;
+    var start = input.selectionStart;
+    var end = input.selectionEnd;
+    if (start === null || start === undefined) {
+      input.value = (input.value || '') + text;
+    } else {
+      input.value = input.value.slice(0, start) + text + input.value.slice(end);
+      var caret = start + text.length;
+      input.setSelectionRange(caret, caret);
+    }
+    input.focus();
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  /**
+   * 使える変数と演算の一覧。選ぶと入力欄へ差し込む。
+   * @param {object} o { title, wrap:boolean, onPick(text) }
+   */
+  function showVariableDialog(o) {
+    var ctx = exprContext();
+    var listNode = el('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' } });
+    var query = '';
+
+    function entry(path, label, hint, close) {
+      var btn = el('button', { class: 'preset-item', type: 'button', style: { cursor: 'pointer' } });
+      btn.innerHTML = RLT.icon('link');
+      var preview = '';
+      var result = RLT.expression.evaluate(path, ctx);
+      if (result.ok) preview = RLT.binding.previewText(result.value);
+      btn.appendChild(el('div', { class: 'preset-item__text' }, [
+        el('div', {
+          class: 'preset-item__name',
+          style: { fontFamily: 'var(--font-mono)', fontSize: 'var(--font-size-xs)' },
+          text: path
+        }),
+        el('div', {
+          class: 'preset-item__meta',
+          text: label + (preview ? '（現在の値：' + preview + '）' : hint ? '（' + hint + '）' : '')
+        })
+      ]));
+      btn.addEventListener('click', function () {
+        o.onPick(o.wrap === false ? path : '{{' + path + '}}');
+        close();
+      });
+      return btn;
+    }
+
+    function renderList(close) {
+      util.clear(listNode);
+      var q = query.toLowerCase();
+      var matched = 0;
+
+      listNode.appendChild(ui.menuTitle('システム変数（日付・ページ番号など）'));
+      RLT.expression.SYSTEM_VARS.forEach(function (v) {
+        if (q && v.path.toLowerCase().indexOf(q) < 0 && v.label.indexOf(query) < 0) return;
+        matched += 1;
+        listNode.appendChild(entry(v.path, v.label, v.hint, close));
+      });
+
+      listNode.appendChild(ui.menuTitle('データ項目'));
+      if (store.state.data.values) {
+        collectPaths(store.state.data.values, 'value').forEach(function (item) {
+          if (q && item.path.toLowerCase().indexOf(q) < 0) return;
+          matched += 1;
+          listNode.appendChild(entry(item.path, RLT.binding.KIND_LABEL[item.kind], '', close));
+        });
+      } else {
+        listNode.appendChild(el('div', {
+          class: 'field__hint',
+          text: 'データが読み込まれていません。左の「データ」タブから読み込むと、ここに項目が並びます。'
+        }));
+      }
+      if (q && !matched) {
+        listNode.appendChild(ui.emptyState({
+          icon: 'search', title: '「' + query + '」に一致する変数はありません'
+        }));
+      }
+    }
+
+    ui.dialog({
+      title: o.title || '変数と計算式を挿入',
+      icon: 'database',
+      body: function (close) {
+        var search = el('div', { class: 'search', html: RLT.icon('search') });
+        var input = el('input', { class: 'input', type: 'search', placeholder: '変数名で検索', 'aria-label': '変数名で検索' });
+        input.addEventListener('input', function () { query = input.value; renderList(close); });
+        search.appendChild(input);
+        renderList(close);
+
+        return el('div', {}, [
+          el('div', { style: { marginBottom: 'var(--space-4)' } }, [search]),
+          listNode,
+          el('div', { style: { marginTop: 'var(--space-6)' } }, [
+            ui.menuTitle('使える計算'),
+            el('div', { class: 'field__hint' }, [
+              el('div', { text: '演算子：+  -  *  /  %  と ( )。文字列は + でつなげます。' }),
+              el('div', {
+                text: '関数：' + RLT.expression.FUNCTION_HELP.map(function (f) { return f.name; }).join('、')
+              }),
+              el('div', { text: '書式指定：{{ 式 : YYYY年M月D日 }} や {{ 式 : 0.00 }} のように書けます。' }),
+              el('div', {
+                style: { marginTop: 'var(--space-3)', color: 'var(--color-warn-700)' },
+                text: '平均・最大・最小などの集計や、合否判定（条件分岐・比較）は使えません。' +
+                      '仕様どおり、集計値と判定結果は外部側で算出して渡す設計です。'
+              })
+            ])
+          ])
+        ]);
+      },
+      actions: [{ label: '閉じる' }]
+    });
+  }
+
+  /** 差し込み結果・計算結果をその場で見せる（ルール6：根拠を画面に出す） */
+  function resultPreview(kind, source, element) {
+    var box = el('div', { class: 'binding-box__preview' });
+    if (!source) {
+      box.appendChild(el('span', { text: kind === 'expression' ? '計算式が未入力です' : '差し込みはありません' }));
+      return box;
+    }
+    var ctx = exprContext();
+    if (kind === 'expression') {
+      var result = RLT.expression.evaluate(source, ctx);
+      box.appendChild(el('span', { text: '計算結果（出典：' + store.state.data.sourceName + '）' }));
+      if (result.ok) {
+        /* 帳票に出るのと同じ書式で見せ、丸める前の値も根拠として添える */
+        var formatted = element
+          ? RLT.binding.formatValue(result.value, element.format).text
+          : RLT.binding.previewText(result.value);
+        box.appendChild(el('b', { text: formatted }));
+        var raw = String(result.value);
+        if (raw !== formatted) {
+          box.appendChild(el('div', {
+            style: { fontSize: 'var(--font-size-xs)', color: 'var(--color-text-faint)' },
+            text: '書式を適用する前の値：' + raw
+          }));
+        }
+      } else {
+        box.style.borderColor = 'var(--color-danger-600)';
+        box.appendChild(el('b', {
+          style: { color: 'var(--color-danger-700)' },
+          text: 'エラー：' + result.error
+        }));
+      }
+      return box;
+    }
+    var interpolated = RLT.expression.interpolate(source, ctx);
+    box.appendChild(el('span', { text: '差し込み結果' }));
+    box.appendChild(el('b', { text: interpolated.text }));
+    if (interpolated.errors.length) {
+      box.style.borderColor = 'var(--color-danger-600)';
+      interpolated.errors.forEach(function (e) {
+        box.appendChild(el('div', {
+          style: { color: 'var(--color-danger-700)', fontSize: 'var(--font-size-xs)' },
+          text: '{{' + e.source + '}} → ' + e.message
+        }));
+      });
+    }
+    return box;
   }
 
   /* ---------------------------------------------------------------------------
@@ -282,16 +459,74 @@
     var title = '内容';
 
     if (element.type === 'text') {
+      var textArea = ui.textArea({
+        key: 'text', value: element.text, rows: 3,
+        onChange: function (v) { editOne(element, 'テキストを変更', function (t) { t.text = v; }); }
+      });
       body.push(ui.field({
         label: '表示するテキスト',
-        control: ui.textArea({
-          key: 'text', value: element.text, rows: 3,
-          onChange: function (v) { editOne(element, 'テキストを変更', function (t) { t.text = v; }); }
+        control: textArea,
+        hint: '改行すると段落として並びます（段落の間隔は「書式」で調整できます）。'
+      }));
+      body.push(el('div', { class: 'field__row', style: { marginBottom: 'var(--space-4)' } }, [
+        ui.button({
+          icon: 'database', label: '変数・計算式を挿入',
+          title: '日付・ページ番号・データ項目・計算式を差し込む',
+          onClick: function () {
+            showVariableDialog({
+              title: '「' + (element.name || RLT.model.typeLabel(element.type)) + '」へ挿入',
+              onPick: function (text) { insertAtCursor(textArea, text); }
+            });
+          }
+        })
+      ]));
+      if (RLT.expression.hasPlaceholder(element.text)) {
+        body.push(resultPreview('text', element.text));
+      }
+    } else if (element.type === 'data-field') {
+      title = '値の取得元と表示書式';
+      body.push(ui.field({
+        label: '値の取得元',
+        control: ui.segmented({
+          value: element.source || 'binding', ariaLabel: '値の取得元',
+          options: [
+            { value: 'binding', label: 'データ項目', title: '外部データの値をそのまま表示する' },
+            { value: 'expression', label: '計算式', title: '変数同士の四則演算などの結果を表示する' }
+          ],
+          onChange: function (v) {
+            editOne(element, '値の取得元を変更', function (t) { t.source = v; });
+          }
         })
       }));
-    } else if (element.type === 'data-field') {
-      title = 'データ割り当てと表示書式';
-      body.push(bindingBox(element));
+
+      if ((element.source || 'binding') === 'expression') {
+        var exprArea = ui.textArea({
+          key: 'expression', value: element.expression, rows: 2,
+          placeholder: '例: data.dimensions.measuredThickness - data.dimensions.nominalThickness',
+          onChange: function (v) { editOne(element, '計算式を変更', function (t) { t.expression = v; }); }
+        });
+        body.push(ui.field({ label: '計算式', control: exprArea }));
+        body.push(el('div', { class: 'field__row', style: { marginBottom: 'var(--space-4)' } }, [
+          ui.button({
+            icon: 'database', label: '変数を挿入',
+            onClick: function () {
+              showVariableDialog({
+                title: '計算式へ挿入する変数',
+                wrap: false,
+                onPick: function (text) { insertAtCursor(exprArea, text); }
+              });
+            }
+          })
+        ]));
+        body.push(resultPreview('expression', element.expression, element));
+        body.push(el('div', {
+          class: 'field__hint',
+          text: '四則演算（+ - * / %）と ( )、round・abs・min・max などが使えます。' +
+                '平均や合否判定は、仕様どおり外部側で算出した値を受け取る設計です。'
+        }));
+      } else {
+        body.push(bindingBox(element));
+      }
       body.push(el('div', { style: { height: 'var(--space-5)' } }));
       body.push(el('div', { class: 'field-grid' }, [
         ui.field({
@@ -465,9 +700,27 @@
         label: '各点を表示する', value: element.chart.showPoints !== false,
         onChange: function (v) { editOne(element, '点の表示を変更', function (t) { t.chart.showPoints = v; }); }
       }));
+      body.push(el('div', { style: { height: 'var(--space-4)' } }));
+      body.push(seriesColorFields(element));
+      body.push(el('div', { class: 'field-grid' }, [
+        ui.field({
+          label: '軸の色',
+          control: ui.colorInput({
+            value: element.chart.axisColor || util.token('--chart-axis', '#7a8796'), allowEmpty: true,
+            onChange: function (v) { editOne(element, '軸の色を変更', function (t) { t.chart.axisColor = v; }); }
+          })
+        }),
+        ui.field({
+          label: 'グリッド線の色',
+          control: ui.colorInput({
+            value: element.chart.gridColor || util.token('--chart-grid', '#dfe5ec'), allowEmpty: true,
+            onChange: function (v) { editOne(element, 'グリッド線の色を変更', function (t) { t.chart.gridColor = v; }); }
+          })
+        })
+      ]));
       body.push(el('div', {
         class: 'field__hint',
-        text: '基準線と点別の色分けは、外部データに含まれる指定だけを反映します。規格値の決定や合否判定はこのツールでは行いません。'
+        text: '基準線と点別の色分けは、外部データに含まれる指定だけを反映します（データ側の指定が最優先）。規格値の決定や合否判定はこのツールでは行いません。'
       }));
     } else if (element.type === 'line') {
       title = '線';
@@ -521,6 +774,152 @@
       title: title, open: open.content,
       onToggle: function (v) { open.content = v; },
       body: body
+    });
+  }
+
+  /* ---------------------------------------------------------------------------
+     グラフの系列色
+     ------------------------------------------------------------------------ */
+  function seriesCount(element) {
+    var data = store.state.data.values;
+    if (element.binding && data) {
+      var hit = RLT.binding.resolve(data, element.binding);
+      var chartData = hit.found ? RLT.binding.normalizeChartData(hit.value) : null;
+      if (chartData) return util.clamp(chartData.series.length, 1, 6);
+    }
+    return 3;
+  }
+
+  function seriesColorFields(element) {
+    var count = seriesCount(element);
+    var colors = element.chart.seriesColors || [];
+    var grid = el('div', { class: 'field-grid' });
+    for (var i = 0; i < count; i += 1) {
+      (function (index) {
+        grid.appendChild(ui.field({
+          label: '系列 ' + (index + 1) + ' の色',
+          control: ui.colorInput({
+            value: colors[index] || RLT.chart.seriesColor(index), allowEmpty: true,
+            onChange: function (v) {
+              editOne(element, '系列 ' + (index + 1) + ' の色を変更', function (t) {
+                var list = (t.chart.seriesColors || []).slice();
+                while (list.length <= index) list.push('');
+                list[index] = v;
+                t.chart.seriesColors = list;
+              });
+            }
+          })
+        }));
+      })(i);
+    }
+    var wrap = el('div', {}, [
+      el('div', { class: 'field__label', text: '系列の色' }),
+      grid
+    ]);
+    if ((element.chart.seriesColors || []).some(function (c) { return !!c; })) {
+      wrap.appendChild(ui.button({
+        icon: 'undo', label: '既定色に戻す', className: 'btn--sm',
+        onClick: function () {
+          editOne(element, '系列の色を既定へ戻す', function (t) { t.chart.seriesColors = []; });
+        }
+      }));
+    }
+    return wrap;
+  }
+
+  /* ---------------------------------------------------------------------------
+     表の見た目（罫線・塗りつぶし・角丸）
+     ------------------------------------------------------------------------ */
+  function tableLookSection(element) {
+    var conf = element.table;
+    return ui.section({
+      title: '表の見た目（罫線・塗りつぶし・角丸）', open: open.look,
+      onToggle: function (v) { open.look = v; },
+      body: [
+        el('div', { class: 'field-grid' }, [
+          ui.field({
+            label: '罫線の太さ',
+            control: ui.numberInput({
+              key: 'tbBorderW', value: conf.borderWidthMm, step: 0.05, min: 0, unit: 'mm',
+              onChange: function (v) { editOne(element, '罫線の太さを変更', function (t) { t.table.borderWidthMm = v; }); }
+            }),
+            hint: conf.borderWidthMm > 0 ? '' : '0 mm のときは罫線なし'
+          }),
+          ui.field({
+            label: '罫線の種類',
+            control: ui.select({
+              key: 'tbBorderStyle', value: conf.borderStyle || 'solid',
+              options: [
+                { value: 'solid', label: '実線' },
+                { value: 'dashed', label: '破線' },
+                { value: 'dotted', label: '点線' },
+                { value: 'double', label: '二重線' }
+              ],
+              onChange: function (v) { editOne(element, '罫線の種類を変更', function (t) { t.table.borderStyle = v; }); }
+            })
+          })
+        ]),
+        el('div', { class: 'field-grid' }, [
+          ui.field({
+            label: '罫線の色',
+            control: ui.colorInput({
+              value: conf.borderColor,
+              onChange: function (v) { editOne(element, '罫線の色を変更', function (t) { t.table.borderColor = v; }); }
+            })
+          }),
+          ui.field({
+            label: '表の角丸',
+            control: ui.numberInput({
+              key: 'tbRadius', value: conf.radiusMm || 0, step: 0.5, min: 0, unit: 'mm',
+              onChange: function (v) { editOne(element, '表の角丸を変更', function (t) { t.table.radiusMm = v; }); }
+            })
+          })
+        ]),
+        el('div', { class: 'field-grid' }, [
+          ui.field({
+            label: '見出しの背景色',
+            control: ui.colorInput({
+              value: conf.headerBackground || '#ffffff', allowEmpty: true,
+              onChange: function (v) { editOne(element, '見出しの背景色を変更', function (t) { t.table.headerBackground = v; }); }
+            }),
+            hint: conf.headerBackground ? '' : '現在は塗りなし'
+          }),
+          ui.field({
+            label: '見出しの文字色',
+            control: ui.colorInput({
+              value: conf.headerColor || element.style.color, allowEmpty: true,
+              onChange: function (v) { editOne(element, '見出しの文字色を変更', function (t) { t.table.headerColor = v; }); }
+            }),
+            hint: conf.headerColor ? '' : '本文と同じ色'
+          })
+        ]),
+        el('div', { class: 'field-grid' }, [
+          ui.field({
+            label: 'セルの背景色',
+            control: ui.colorInput({
+              value: conf.cellBackground || '#ffffff', allowEmpty: true,
+              onChange: function (v) { editOne(element, 'セルの背景色を変更', function (t) { t.table.cellBackground = v; }); }
+            }),
+            hint: conf.cellBackground ? '' : '現在は塗りなし'
+          }),
+          ui.field({
+            label: '交互行の背景色',
+            control: ui.colorInput({
+              value: conf.stripeBackground || '#f1f4f8', allowEmpty: true,
+              onChange: function (v) { editOne(element, '交互行の背景色を変更', function (t) { t.table.stripeBackground = v; }); }
+            }),
+            hint: conf.stripeBackground ? '偶数行に塗ります' : '現在は縞なし'
+          })
+        ]),
+        ui.field({
+          label: 'セルの内側余白',
+          control: ui.numberInput({
+            key: 'tbPad', value: conf.cellPaddingMm === undefined ? 0.6 : conf.cellPaddingMm,
+            step: 0.1, min: 0, unit: 'mm',
+            onChange: function (v) { editOne(element, 'セル余白を変更', function (t) { t.table.cellPaddingMm = v; }); }
+          })
+        })
+      ]
     });
   }
 
@@ -639,6 +1038,30 @@
             })
           })
         ]),
+        el('div', { class: 'field-grid' }, [
+          ui.field({
+            label: '行間',
+            control: ui.numberInput({
+              key: 'lineHeight', value: element.style.lineHeight, step: 0.05, min: 1, unit: '倍',
+              onChange: function (v) { apply('行間を変更', function (t) { t.style.lineHeight = v; }); }
+            })
+          }),
+          ui.field({
+            label: '文字間隔',
+            control: ui.numberInput({
+              key: 'letterSpacing', value: element.style.letterSpacingPt || 0, step: 0.1, unit: 'pt',
+              onChange: function (v) { apply('文字間隔を変更', function (t) { t.style.letterSpacingPt = v; }); }
+            })
+          })
+        ]),
+        ui.field({
+          label: '段落間隔',
+          control: ui.numberInput({
+            key: 'paragraphSpacing', value: element.style.paragraphSpacingMm || 0, step: 0.5, min: 0, unit: 'mm',
+            onChange: function (v) { apply('段落間隔を変更', function (t) { t.style.paragraphSpacingMm = v; }); }
+          }),
+          hint: '改行で区切った段落の間に入る余白です。'
+        }),
         ui.field({
           label: '文字揃え（左右）',
           control: ui.segmented({
@@ -751,13 +1174,6 @@
           })
         })
       ]),
-      ui.field({
-        label: '行間',
-        control: ui.numberInput({
-          key: 'lineHeight', value: element.style.lineHeight, step: 0.05, min: 1, unit: '倍',
-          onChange: function (v) { apply('行間を変更', function (t) { t.style.lineHeight = v; }); }
-        })
-      }),
       ui.checkbox({
         label: '文字を折り返す', value: element.style.wrap !== false,
         onChange: function (v) { apply('折り返しを変更', function (t) { t.style.wrap = v; }); }
@@ -1028,6 +1444,7 @@
       dom.scroll.appendChild(positionSection(element));
       var content = contentSection(element);
       if (content) dom.scroll.appendChild(content);
+      if (element.type === 'table') dom.scroll.appendChild(tableLookSection(element));
       dom.scroll.appendChild(formatSection([element]));
       dom.scroll.appendChild(detailSection([element]));
     } else {

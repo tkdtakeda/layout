@@ -33,6 +33,35 @@
                borderWidthMm: 0.2, showHeader: true }
     },
     {
+      id: 'table-rounded', name: '表：丸角＋縞', note: '角丸 2mm ／ 交互行に淡い青',
+      style: { fontSizePt: 8 },
+      table: {
+        radiusMm: 2, borderWidthMm: 0.2, borderStyle: 'solid', borderColor: '#b7c3d0',
+        headerBackground: '#2c608e', headerColor: '#ffffff',
+        stripeBackground: '#eff4f9', cellBackground: '#ffffff'
+      }
+    },
+    {
+      id: 'table-lined', name: '表：横罫のみ', note: '細い横罫 ／ 塗りなし',
+      style: { fontSizePt: 8 },
+      table: {
+        radiusMm: 0, borderWidthMm: 0.15, borderStyle: 'solid', borderColor: '#8f9dac',
+        headerBackground: '', headerColor: '', stripeBackground: '', cellBackground: ''
+      }
+    },
+    {
+      id: 'table-dashed', name: '表：破線罫', note: '破線 0.2mm ／ 見出しのみ塗り',
+      style: { fontSizePt: 8 },
+      table: {
+        radiusMm: 1, borderWidthMm: 0.2, borderStyle: 'dashed', borderColor: '#667586',
+        headerBackground: '#f1f4f8', headerColor: '', stripeBackground: '', cellBackground: ''
+      }
+    },
+    {
+      id: 'text-loose', name: '文字：ゆったり', note: '行間 1.7 ／ 文字間隔 0.4pt ／ 段落間隔 2mm',
+      style: { lineHeight: 1.7, letterSpacingPt: 0.4, paragraphSpacingMm: 2 }
+    },
+    {
       id: 'frame-approval', name: '承認欄用枠', note: '中央揃え ／ 上下 2 段の押印欄',
       style: { borderWidthMm: 0.3, borderColor: '#5b6b7b', background: '',
                align: 'center', valign: 'top', fontSizePt: 8, paddingMm: 1 }

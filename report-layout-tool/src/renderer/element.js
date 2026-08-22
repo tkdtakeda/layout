@@ -18,26 +18,55 @@
       : util.token('--font-report', 'sans-serif');
   }
 
-  /** 共通の書式を body へ適用する */
+  /** 枠・地色・角丸など、箱としての書式 */
+  function applyBoxStyle(node, style) {
+    node.style.background = style.background || 'transparent';
+    node.style.padding = (style.paddingMm || 0) + 'mm';
+    node.style.borderRadius = (style.radiusMm || 0) + 'mm';
+    if (style.radiusMm > 0) node.style.overflow = 'hidden';
+    if (style.borderWidthMm > 0) {
+      node.style.border = style.borderWidthMm + 'mm ' + (style.borderStyle || 'solid') + ' ' +
+        (style.borderColor || '#000');
+    } else {
+      node.style.border = 'none';
+    }
+  }
+
+  /** 共通の書式を body へ適用する。上下位置は縦並びの flex、左右位置は text-align。 */
   function applyBodyStyle(body, style) {
     body.style.fontFamily = fontStack(style.fontFamily);
     body.style.fontSize = style.fontSizePt + 'pt';
     body.style.fontWeight = style.bold ? '700' : '400';
     body.style.fontStyle = style.italic ? 'italic' : 'normal';
     body.style.lineHeight = String(style.lineHeight || 1.35);
+    body.style.letterSpacing = (style.letterSpacingPt || 0) + 'pt';
     body.style.color = style.color || 'inherit';
-    body.style.background = style.background || 'transparent';
-    body.style.padding = (style.paddingMm || 0) + 'mm';
-    body.style.borderRadius = (style.radiusMm || 0) + 'mm';
-    if (style.borderWidthMm > 0) {
-      body.style.border = style.borderWidthMm + 'mm ' + (style.borderStyle || 'solid') + ' ' +
-        (style.borderColor || '#000');
-    } else {
-      body.style.border = 'none';
-    }
-    body.style.justifyContent = ALIGN_TO_FLEX[style.align] || 'flex-start';
-    body.style.alignItems = VALIGN_TO_FLEX[style.valign] || 'center';
-    body.style.textAlign = style.align === 'justify' ? 'left' : (style.align || 'left');
+    applyBoxStyle(body, style);
+    body.style.flexDirection = 'column';
+    body.style.justifyContent = VALIGN_TO_FLEX[style.valign] || 'center';
+    body.style.alignItems = 'stretch';
+    body.style.textAlign = style.align || 'left';
+  }
+
+  /**
+   * 改行で区切って段落として並べる。2 段落目以降へ段落間隔を入れる。
+   * @param {HTMLElement} body
+   * @param {string} text
+   * @param {object} style
+   * @param {string} [className] 追加のクラス（未割り当て表示など）
+   */
+  function appendParagraphs(body, text, style, className) {
+    var source = String(text === null || text === undefined ? '' : text);
+    var lines = source.split('\n');
+    var spacing = style.paragraphSpacingMm || 0;
+    lines.forEach(function (line, index) {
+      var para = el('div', { class: 'el__para' + (className ? ' ' + className : '') });
+      /* 空行も高さを保つ */
+      para.textContent = line === '' ? '\u00a0' : line;
+      para.style.textAlign = style.align || 'left';
+      if (index > 0 && spacing > 0) para.style.marginTop = spacing + 'mm';
+      body.appendChild(para);
+    });
   }
 
   /** HTML へ未検証文字列を直接挿入しない。画像は data: と http(s) のみ通す（仕様書 25） */
@@ -63,50 +92,71 @@
      種別ごとの中身
      ------------------------------------------------------------------------ */
 
-  function renderText(element) {
+  function renderText(element, ctx) {
     var body = el('div', { class: 'el__body' });
     applyBodyStyle(body, element.style);
-    body.appendChild(el('span', { text: element.text || '' }));
+    /* {{ … }} があればデータ・システム変数・計算式を差し込む */
+    var result = RLT.expression.interpolate(element.text || '', ctx.expr);
+    appendParagraphs(body, result.text, element.style);
+    if (result.errors.length && ctx.mode === 'edit') body.dataset.exprError = 'true';
     return body;
   }
 
   function renderDataField(element, ctx) {
     var body = el('div', { class: 'el__body' });
     applyBodyStyle(body, element.style);
+    var emptyText = (element.format && element.format.emptyText) || '-';
+
+    /* --- 計算式モード --------------------------------------------------- */
+    if (element.source === 'expression') {
+      if (!element.expression) {
+        appendParagraphs(body, ctx.mode === 'edit' ? '計算式が未入力' : emptyText,
+          element.style, 'el__placeholder');
+        return body;
+      }
+      var evaluated = RLT.expression.evaluate(element.expression, ctx.expr);
+      if (!evaluated.ok) {
+        body.dataset.exprError = 'true';
+        appendParagraphs(body, ctx.mode === 'edit' ? '式のエラー: ' + evaluated.error : emptyText,
+          element.style, 'el__placeholder');
+        return body;
+      }
+      var calc = RLT.binding.formatValue(evaluated.value, element.format);
+      appendParagraphs(body, calc.text, element.style, calc.isEmpty ? 'el__placeholder' : null);
+      return body;
+    }
+
+    /* --- データ項目モード ------------------------------------------------ */
     var state = RLT.binding.bindingState(element, ctx.data);
 
     if (state === 'unbound') {
-      body.appendChild(el('span', {
-        class: 'el__placeholder',
-        text: ctx.mode === 'edit' ? '未割り当て' : (element.format && element.format.emptyText) || '-'
-      }));
+      appendParagraphs(body, ctx.mode === 'edit' ? '未割り当て' : emptyText,
+        element.style, 'el__placeholder');
       return body;
     }
     if (state === 'missing') {
-      body.appendChild(el('span', {
-        class: 'el__placeholder',
-        text: ctx.mode === 'edit' ? '参照先なし: ' + element.binding
-                                  : (element.format && element.format.emptyText) || '-'
-      }));
+      appendParagraphs(body,
+        ctx.mode === 'edit' ? '参照先なし: ' + element.binding : emptyText,
+        element.style, 'el__placeholder');
       return body;
     }
     if (state === 'nodata') {
-      body.appendChild(el('span', { class: 'el__placeholder', text: element.binding }));
+      appendParagraphs(body, element.binding, element.style, 'el__placeholder');
       return body;
     }
 
     var hit = RLT.binding.resolve(ctx.data, element.binding);
     var formatted = RLT.binding.formatValue(hit.value, element.format);
-    var span = el('span', { text: formatted.text });
-    if (formatted.isEmpty) span.className = 'el__placeholder';
+    appendParagraphs(body, formatted.text, element.style, formatted.isEmpty ? 'el__placeholder' : null);
 
     /* 表示指定が外部データに含まれる場合のみ反映する（帳票側では判定しない） */
     var display = hit.value && typeof hit.value === 'object' ? hit.value.display : null;
     if (display && typeof display === 'object') {
-      if (display.color) span.style.color = display.color;
-      if (display.bold) span.style.fontWeight = '700';
+      util.qsa('.el__para', body).forEach(function (para) {
+        if (display.color) para.style.color = display.color;
+        if (display.bold) para.style.fontWeight = '700';
+      });
     }
-    body.appendChild(span);
     return body;
   }
 
@@ -141,7 +191,10 @@
     var content = format
       .replace(/\{page\}/g, String((ctx.pageIndex || 0) + 1))
       .replace(/\{pages\}/g, String(ctx.pageCount || 1));
-    body.appendChild(el('span', { text: content }));
+    /* {{ … }} の差し込みも使える（例: {{system.today:YYYY/MM/DD}}） */
+    var result = RLT.expression.interpolate(content, ctx.expr);
+    appendParagraphs(body, result.text, element.style);
+    if (result.errors.length && ctx.mode === 'edit') body.dataset.exprError = 'true';
     return body;
   }
 
@@ -149,12 +202,7 @@
     var body = el('div', { class: 'el__body' });
     var style = element.style;
     var conf = element.table || {};
-    body.style.padding = (style.paddingMm || 0) + 'mm';
-    body.style.background = style.background || 'transparent';
-    if (style.borderWidthMm > 0) {
-      body.style.border = style.borderWidthMm + 'mm ' + (style.borderStyle || 'solid') + ' ' +
-        (style.borderColor || '#000');
-    }
+    applyBoxStyle(body, style);
 
     var state = RLT.binding.bindingState(element, ctx.data);
     if (state === 'unbound') {
@@ -181,12 +229,18 @@
       return body;
     }
 
-    var border = (conf.borderWidthMm || 0.2) + 'mm solid ' + (conf.borderColor || '#5b6b7b');
+    /* 罫線は太さ・色・線種を個別に指定できる */
+    var border = (conf.borderWidthMm === undefined ? 0.2 : conf.borderWidthMm) + 'mm ' +
+      (conf.borderStyle || 'solid') + ' ' + (conf.borderColor || '#5b6b7b');
+    var padding = (conf.cellPaddingMm === undefined ? 0.6 : conf.cellPaddingMm) + 'mm';
+    var rowHeight = (conf.rowHeightMm || 7) + 'mm';
+
     var table = el('table', { class: 'rpt-table' });
     table.style.fontFamily = fontStack(style.fontFamily);
     table.style.fontSize = style.fontSizePt + 'pt';
     table.style.color = style.color;
     table.style.lineHeight = String(style.lineHeight || 1.3);
+    table.style.letterSpacing = (style.letterSpacingPt || 0) + 'pt';
 
     var colgroup = el('colgroup');
     columns.forEach(function (col) {
@@ -202,11 +256,12 @@
       columns.forEach(function (col) {
         var th = el('th', { text: col.label || col.key });
         th.style.border = border;
-        th.style.padding = (conf.cellPaddingMm || 0.6) + 'mm';
+        th.style.padding = padding;
         th.style.background = conf.headerBackground || 'transparent';
-        th.style.fontWeight = '700';
+        if (conf.headerColor) th.style.color = conf.headerColor;
+        th.style.fontWeight = conf.headerBold === false ? '400' : '700';
         th.style.textAlign = 'center';
-        th.style.height = (conf.rowHeightMm || 7) + 'mm';
+        th.style.height = rowHeight;
         tr.appendChild(th);
       });
       thead.appendChild(tr);
@@ -219,8 +274,9 @@
       var td = el('td', { class: 'rpt-table__empty', text: conf.emptyText || 'データがありません' });
       td.colSpan = columns.length;
       td.style.border = border;
-      td.style.padding = (conf.cellPaddingMm || 0.6) + 'mm';
-      td.style.height = (conf.rowHeightMm || 7) + 'mm';
+      td.style.padding = padding;
+      td.style.height = rowHeight;
+      if (conf.cellBackground) td.style.background = conf.cellBackground;
       emptyTr.appendChild(td);
       tbody.appendChild(emptyTr);
     } else {
@@ -228,6 +284,10 @@
       for (var r = 0; r < limit; r += 1) {
         var row = rows[r];
         var trBody = el('tr');
+        /* 交互行の塗りつぶし（指定があるときだけ） */
+        var rowBackground = (conf.stripeBackground && r % 2 === 1)
+          ? conf.stripeBackground
+          : (conf.cellBackground || '');
         columns.forEach(function (col) {
           var raw = row && typeof row === 'object' ? row[col.key] : undefined;
           var formatted = RLT.binding.formatValue(raw, {
@@ -238,12 +298,19 @@
           });
           var cell = el('td', { text: formatted.text });
           cell.style.border = border;
-          cell.style.padding = (conf.cellPaddingMm || 0.6) + 'mm';
+          cell.style.padding = padding;
           cell.style.textAlign = col.align || 'left';
-          cell.style.height = (conf.rowHeightMm || 7) + 'mm';
+          cell.style.height = rowHeight;
+          /* 列ごとの塗りつぶしがあれば、行の塗りより優先する */
+          var background = col.background || rowBackground;
+          if (background) cell.style.background = background;
+          if (col.color) cell.style.color = col.color;
+          if (col.bold) cell.style.fontWeight = '700';
           /* 外部データが表示指定を持つ場合のみ反映する */
-          if (raw && typeof raw === 'object' && raw.display && raw.display.color) {
-            cell.style.color = raw.display.color;
+          if (raw && typeof raw === 'object' && raw.display) {
+            if (raw.display.color) cell.style.color = raw.display.color;
+            if (raw.display.background) cell.style.background = raw.display.background;
+            if (raw.display.bold) cell.style.fontWeight = '700';
           }
           trBody.appendChild(cell);
         });
@@ -257,13 +324,21 @@
         });
         moreTd.colSpan = columns.length;
         moreTd.style.border = border;
-        moreTd.style.padding = (conf.cellPaddingMm || 0.6) + 'mm';
+        moreTd.style.padding = padding;
         moreTr.appendChild(moreTd);
         tbody.appendChild(moreTr);
       }
     }
     table.appendChild(tbody);
-    body.appendChild(table);
+
+    /* 角丸は包み枠で切り取る。罫線の重なりを崩さないので印刷でも欠けない。 */
+    var wrap = el('div', { class: 'rpt-table-wrap' });
+    if (conf.radiusMm > 0) {
+      wrap.style.borderRadius = conf.radiusMm + 'mm';
+      wrap.style.overflow = 'hidden';
+    }
+    wrap.appendChild(table);
+    body.appendChild(wrap);
     return body;
   }
 
@@ -311,12 +386,7 @@
 
   function renderChart(element, ctx) {
     var body = el('div', { class: 'el__body' });
-    body.style.padding = (element.style.paddingMm || 0) + 'mm';
-    body.style.background = element.style.background || 'transparent';
-    if (element.style.borderWidthMm > 0) {
-      body.style.border = element.style.borderWidthMm + 'mm ' +
-        (element.style.borderStyle || 'solid') + ' ' + (element.style.borderColor || '#000');
-    }
+    applyBoxStyle(body, element.style);
 
     var state = RLT.binding.bindingState(element, ctx.data);
     if (state === 'unbound') {
@@ -371,6 +441,8 @@
    */
   function renderElement(element, ctx) {
     ctx = ctx || {};
+    /* 差し込み変数・計算式の評価文脈（データ＋システム変数）を用意する */
+    if (!ctx.expr) ctx.expr = RLT.expression.context(ctx);
     var node = el('div', {
       class: 'el el--' + element.type,
       dataset: { id: element.id, type: element.type }
@@ -415,6 +487,8 @@
   RLT.renderer = {
     renderElement: renderElement,
     applyBodyStyle: applyBodyStyle,
+    applyBoxStyle: applyBoxStyle,
+    appendParagraphs: appendParagraphs,
     safeImageSrc: safeImageSrc,
     fontStack: fontStack
   };

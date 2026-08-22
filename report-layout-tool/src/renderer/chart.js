@@ -71,8 +71,9 @@
       role: 'img'
     });
 
-    var axisColor = RLT.util.token('--chart-axis', '#7a8796');
-    var gridColor = RLT.util.token('--chart-grid', '#dfe5ec');
+    /* 部品側で色を決めていればそれを使い、無ければトークンの既定色 */
+    var axisColor = options.axisColor || RLT.util.token('--chart-axis', '#7a8796');
+    var gridColor = options.gridColor || RLT.util.token('--chart-grid', '#dfe5ec');
     var refColor = RLT.util.token('--chart-ref-line', '#a93f3f');
     var textColor = RLT.util.token('--color-text-muted', '#47566a');
 
@@ -189,7 +190,8 @@
 
     /* --- 系列 ------------------------------------------------------------- */
     chartData.series.forEach(function (series, si) {
-      var color = series.color || seriesColor(si);
+      /* 外部データの指定 → 部品の指定 → トークンの既定色 の順で決める */
+      var color = series.color || (options.seriesColors && options.seriesColors[si]) || seriesColor(si);
       var vals = series.values;
 
       if (kind === 'bar') {
@@ -244,7 +246,7 @@
       var lx = padLeft;
       var ly = fs * 1.3;
       chartData.series.forEach(function (series, si) {
-        var color = series.color || seriesColor(si);
+        var color = series.color || (options.seriesColors && options.seriesColors[si]) || seriesColor(si);
         var name = series.name || '系列 ' + (si + 1);
         root.appendChild(svg('rect', {
           x: lx, y: ly - fs * 0.7, width: fs * 0.9, height: fs * 0.9, rx: 0.2, fill: color

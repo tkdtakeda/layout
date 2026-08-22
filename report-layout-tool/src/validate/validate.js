@@ -36,6 +36,11 @@
     var seenIds = {};
 
     template.pages.forEach(function (page, pageIndex) {
+      /* 差し込み変数・計算式は、そのページのページ番号などを含めて評価する */
+      var exprCtx = RLT.expression.context({
+        data: data, pageIndex: pageIndex, pageCount: template.pages.length
+      });
+
       /* --- 重なり（仕様書 13） --------------------------------------------- */
       RLT.geometry.findOverlaps(page.elements).forEach(function (hit) {
         var nameA = elementName(hit.a);
@@ -88,8 +93,39 @@
             element.id, pageIndex));
         }
 
+        /* --- 差し込み変数と計算式 ------------------------------------------ */
+        if (element.type === 'data-field' && element.source === 'expression') {
+          if (!element.expression) {
+            issues.push(issue('warn', 'expression-empty',
+              '計算式が入力されていません：' + name,
+              '値の取得元が「計算式」になっていますが、式が空です',
+              element.id, pageIndex));
+          } else {
+            var evaluated = RLT.expression.evaluate(element.expression, exprCtx);
+            if (!evaluated.ok) {
+              issues.push(issue('error', 'expression-error',
+                '計算式を評価できません：' + name,
+                '式「' + element.expression + '」／' + evaluated.error,
+                element.id, pageIndex));
+            }
+          }
+        }
+        if (element.type === 'text' || element.type === 'page-number') {
+          var source = element.type === 'text'
+            ? element.text
+            : (element.pageNumber && element.pageNumber.format);
+          if (RLT.expression.hasPlaceholder(source)) {
+            RLT.expression.interpolate(source, exprCtx).errors.forEach(function (e) {
+              issues.push(issue('error', 'placeholder-error',
+                '差し込み変数を評価できません：' + name,
+                '{{' + e.source + '}} ／ ' + e.message,
+                element.id, pageIndex));
+            });
+          }
+        }
+
         /* --- データ割り当て（仕様書 16.3） --------------------------------- */
-        if (RLT.model.isBindable(element)) {
+        if (RLT.model.isBindable(element) && element.source !== 'expression') {
           var state = RLT.binding.bindingState(element, data);
           if (state === 'unbound') {
             issues.push(issue('warn', 'unbound',

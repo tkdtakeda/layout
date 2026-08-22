@@ -305,6 +305,8 @@
     if (!element) return false;
     return store.commit('データ割り当てを変更', function () {
       element.binding = path;
+      /* データ項目を割り当てたら、値の取得元もデータ項目へ戻す */
+      if (path && element.source === 'expression') element.source = 'binding';
       /* 表は割り当て直後に列定義を作っておく（毎回手で作らせない） */
       if (element.type === 'table' && element.table && !element.table.columns.length) {
         var hit = RLT.binding.resolve(store.state.data.values, path);
